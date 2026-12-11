@@ -1,15 +1,85 @@
+# Compilados y empaquetados de Java
+*.class
+*.log
+*.ctxt
+.mtj.tmp/
+*.jar
+*.war
+*.nar
+*.ear
+*.zip
+*.tar.gz
+*.rar
+hs_err_pid*
+replay_pid*
+
+# Maven
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+.mvn/wrapper/maven-wrapper.jar
+
+# Gradle y salidas de compilación genéricas
+build/
+out/
+.gradle/
+
 # IntelliJ IDEA
 .idea/
 *.iml
+*.ipr
+*.iws
+cmake-build-*/
 
 # NetBeans / Ant
 nbproject/
+nbactions.xml
+nb-configuration.xml
+nbbuild/
+dist/
+nbdist/
+.nb-gradle/
 build.xml
 genfiles.properties
 private/
 
-# Salida de compilación
-out/
-build/
-target/
-*.class
+# Eclipse
+.project
+.classpath
+.settings/
+.metadata/
+.factorypath
+bin/
+*.tmp
+*.bak
+*.swp
+*~.nib
+.apt_generated/
+
+# VS Code
+.vscode/
+.history/
+
+# Archivos criptográficos sensibles y secretos
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.cer
+*.crt
+.env
+.env.*
+secrets.json
+
+# Sistema Operativo
+.DS_Store
+Thumbs.db
+desktop.ini
