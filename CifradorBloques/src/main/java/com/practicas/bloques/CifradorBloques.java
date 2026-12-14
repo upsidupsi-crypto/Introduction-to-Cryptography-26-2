@@ -98,7 +98,10 @@ public class CifradorBloques {
 
         byte[] cabecera = Arrays.copyOfRange(archivoCompleto, 0, offsetPixeles);
         byte[] datosPixeles = Arrays.copyOfRange(archivoCompleto, offsetPixeles, archivoCompleto.length);
-        byte[] datosResultado = procesarBytes(datosPixeles, algoritmo, modo, cifrar, keyBytes, ivBytes);
+        int tamEsperado = tamanoPixelesEsperado(cabecera);
+        boolean intentarQuitarPadding = (tamEsperado < 0) || (datosPixeles.length > tamEsperado);
+        byte[] datosResultado = procesarBytes(
+                datosPixeles, algoritmo, modo, cifrar, keyBytes, ivBytes, intentarQuitarPadding);
 
         File archivoSalida = archivoDestino(archivoEntrada, modo, cifrar);
         try (OutputStream out = Files.newOutputStream(archivoSalida.toPath())) {
@@ -108,34 +111,79 @@ public class CifradorBloques {
         return archivoSalida;
     }
 
+    private static int tamanoPixelesEsperado(byte[] cabecera) {
+        if (cabecera.length < CABECERA_BMP_MINIMA) {
+            return -1;
+        }
+        ByteBuffer bb = ByteBuffer.wrap(cabecera).order(ByteOrder.LITTLE_ENDIAN);
+        int compresion = bb.getInt(30);
+        if (compresion != 0) {
+            return -1;
+        }
+        int ancho = bb.getInt(18);
+        int alto = Math.abs(bb.getInt(22));
+        int bpp = Short.toUnsignedInt(bb.getShort(28));
+        if (ancho <= 0 || alto <= 0 || bpp <= 0) {
+            return -1;
+        }
+        long filaBytes = (((long) ancho * bpp + 31L) / 32L) * 4L;
+        long total = filaBytes * alto;
+        return total <= Integer.MAX_VALUE ? (int) total : -1;
+    }
+
     static byte[] procesarBytes(
             byte[] datos,
             Algoritmo algoritmo,
             Modo modo,
             boolean cifrar,
             byte[] keyBytes,
-            byte[] ivBytes) throws Exception {
+            byte[] ivBytes,
+            boolean intentarQuitarPadding) throws Exception {
 
-        // ECB/CBC requieren PKCS5Padding para no corromper datos cuya longitud no sea múltiplo del bloque;
-        // CFB/OFB/CTR operan como cifrado de flujo con NoPadding sin expandir el tamaño.
-        String padding = modo.usaPadding ? "PKCS5Padding" : "NoPadding";
-        Cipher cipher = Cipher.getInstance(algoritmo.name() + "/" + modo.name() + "/" + padding);
         SecretKeySpec secretKey = new SecretKeySpec(keyBytes, algoritmo.name());
         int opMode = cifrar ? Cipher.ENCRYPT_MODE : Cipher.DECRYPT_MODE;
 
+        if (cifrar || !modo.usaPadding) {
+            // ECB/CBC cifran con PKCS5Padding; CFB/OFB/CTR operan sin padding como cifrado de flujo.
+            String padding = modo.usaPadding ? "PKCS5Padding" : "NoPadding";
+            return ejecutarCipher(algoritmo, modo, padding, opMode, secretKey, ivBytes, datos);
+        }
+
+        // En descifrado ECB/CBC: intenta PKCS5Padding cuando hay bytes extra de padding;
+        // si la imagen fue editada o cifrada sin padding (p. ej. CFB->CBC), usa NoPadding.
+        int bloque = algoritmo.bytesBloque;
+        if (intentarQuitarPadding && datos.length % bloque == 0) {
+            try {
+                return ejecutarCipher(algoritmo, modo, "PKCS5Padding", opMode, secretKey, ivBytes, datos);
+            } catch (BadPaddingException | IllegalBlockSizeException ignored) {
+                // Continúa con NoPadding para descifrar bloques sin padding válido.
+            }
+        }
+
+        if (datos.length % bloque == 0) {
+            return ejecutarCipher(algoritmo, modo, "NoPadding", opMode, secretKey, ivBytes, datos);
+        }
+        int tamAlineado = ((datos.length / bloque) + 1) * bloque;
+        byte[] entradaAlineada = Arrays.copyOf(datos, tamAlineado);
+        byte[] salida = ejecutarCipher(algoritmo, modo, "NoPadding", opMode, secretKey, ivBytes, entradaAlineada);
+        return Arrays.copyOf(salida, datos.length);
+    }
+
+    private static byte[] ejecutarCipher(
+            Algoritmo algoritmo,
+            Modo modo,
+            String padding,
+            int opMode,
+            SecretKeySpec secretKey,
+            byte[] ivBytes,
+            byte[] datos) throws Exception {
+        Cipher cipher = Cipher.getInstance(algoritmo.name() + "/" + modo.name() + "/" + padding);
         if (modo.requiereIV) {
             cipher.init(opMode, secretKey, new IvParameterSpec(ivBytes));
         } else {
             cipher.init(opMode, secretKey);
         }
-
-        try {
-            return cipher.doFinal(datos);
-        } catch (BadPaddingException | IllegalBlockSizeException ex) {
-            throw new IllegalArgumentException(
-                    "No se pudo descifrar el archivo: verifica que la llave, el vector C0, el algoritmo y el modo coincidan con el cifrado.",
-                    ex);
-        }
+        return cipher.doFinal(datos);
     }
 
     /**
