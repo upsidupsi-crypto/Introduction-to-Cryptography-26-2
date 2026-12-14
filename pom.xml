@@ -14,5 +14,6 @@
         <module>inversomul</module>
         <module>Practica2</module>
         <module>DES</module>
+        <module>CifradorBloques</module>
     </modules>
 </project>
